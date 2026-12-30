@@ -127,6 +127,56 @@ def gerar():
     s["murmurio-fuinha"] = murmurio(330, 4, .42, 1.25)
     s["murmurio-gentil"] = murmurio(105, 2, .34, .85)
     s["murmurio-tobias"] = murmurio(190, 3, .36, 1.0)
+    # Parte 2 em diante (acrescentar só no fim, para não mudar os sons acima)
+    def sopro(d, lo, hi, ataque, queda):
+        x = ruido(d, lo, hi)
+        return x * env(len(x), ataque, queda, 0.08)
+
+    s["murmurio-zog"] = junta(.34, (0, murmurio(112, 3, .33, .85), 1), (0, sopro(.33, 500, 2500, .05, .3), 2.5))
+    s["murmurio-zog-animado"] = junta(.36, (0, murmurio(150, 2, .16, 1.0), 1), (.15, murmurio(290, 3, .2, 1.2), 1.3),
+                                      (0, sopro(.3, 900, 3500, .02, .2), 1.5))
+    s["murmurio-flik"] = murmurio(380, 6, .34, 1.4)
+    s["murmurio-sussurro"] = junta(.34, (0, murmurio(185, 3, .33, 1.0), .35), *[
+        (i * .11, sopro(.1, 1200, 6000, .02, .04), 1) for i in range(3)])
+    s["suspiro"] = sopro(.9, 300, 2000, .28, .25)
+    s["suspiro-rouco"] = junta(1.0, (0, sopro(.95, 200, 1400, .25, .28), 1), (.05, murmurio(95, 1, .7, .8), .06))
+    s["toc"] = junta(.25, (0, baque(560, 320, .12, .022), 1), (0, estalo(900, 3500, .05, .008), .5))
+    s["tloc"] = junta(.55, (0, baque(420, 210, .16, .03), 1), (0, estalo(600, 3000, .07, .012), .6),
+                      (.17, baque(360, 190, .12, .025), .5))
+    s["crec"] = junta(.4, (0, estalo(1200, 10000, .07, .007), 1), (.025, estalo(700, 7000, .12, .022), .9),
+                      (0, baque(320, 90, .09, .02), .5), (.09, estalo(2000, 9000, .04, .006), .4),
+                      (.14, estalo(1500, 8000, .04, .006), .25))
+    f = np.geomspace(800, 2100, int(SR * .09))
+    s["plic"] = seno(f) * env(len(f), .002, .03)
+    f = np.geomspace(260, 640, int(SR * .13))
+    s["plop"] = seno(f) * env(len(f), .004, .05)
+    s["pof"] = junta(.35, (0, sopro(.3, 80, 900, .004, .06), 1), (0, baque(170, 70, .2, .05), .8))
+    s["tsc"] = junta(.2, (0, estalo(2500, 9000, .06, .012), 1), (.09, estalo(2000, 7000, .04, .008), .35))
+    s["farfalhar"] = junta(1.2, *[(i, sopro(.16, 1800, 7500, .04, .05), rng.uniform(.25, 1))
+                                  for i in np.sort(rng.uniform(0, 1.0, 14))])
+    s["coruja"] = junta(1.1, (0, seno(430, .26) * np.hanning(int(SR * .26)), .7),
+                        (.38, seno(355, .55) * np.hanning(int(SR * .55)), 1))
+    d = 4.05
+    x = sum(g * (seno(h, d) + .45 * seno(h * 2.003, d) + .2 * seno(h * 3.01, d))
+            for h, g in [(65.4, 1), (77.8, .8), (98, .7), (130.8, .5), (155.6, .35)])
+    s["acorde"] = x * (t(d) / d) ** 1.8 * (1 + .12 * seno(6.5, d)) * env(len(x), .05, None, .012)
+    s["folha"] = junta(2.8, *[(i, estalo(2200, 8500, .05, .01), rng.uniform(.2, 1))
+                              for i in np.sort(rng.uniform(0, 2.7, 38))])
+    f = np.geomspace(380, 950, int(SR * .2))
+    s["susto"] = (seno(f) + .4 * seno(f * 2)) * env(len(f), .004, .09)
+    s["arrastar"] = junta(1.1, (0, sopro(.4, 200, 1500, .12, .1), 1), (.6, sopro(.4, 200, 1500, .12, .1), .8))
+    s["pizzicato"] = junta(1.0, (0, nota(392, .25, .06), 1), (.24, nota(494, .25, .06), .8), (.48, nota(587, .35, .09), .9))
+    s["tlec"] = junta(.3, (0, baque(1500, 900, .06, .012), 1), (0, estalo(2000, 9000, .03, .005), .6),
+                      (.11, baque(1400, 850, .05, .01), .5))
+    s["tec"] = junta(.2, (0, baque(700, 380, .08, .014), 1), (0, estalo(800, 5000, .04, .007), .7))
+    f = np.geomspace(520, 130, int(SR * .7)) * (1 + .06 * seno(14, .7))
+    s["mola-murcha"] = (seno(f) + .35 * seno(f * 2)) * env(len(f), .01, .35)
+    f = np.geomspace(130, 215, int(SR * 1.1)) * (1 + .03 * seno(9, 1.1))
+    s["hnnn"] = (seno(f) + .5 * seno(f * 2) + .25 * seno(f * 3)) * env(len(f), .15, None, .1) * np.linspace(.35, 1, len(f))
+    f = np.geomspace(230, 140, int(SR * .55)) * (1 + .08 * seno(11, .55))
+    s["blee"] = (seno(f) + .6 * seno(f * 2) + .4 * seno(f * 3)) * env(len(f), .03, .3, .08)
+    s["trovao"] = junta(2.2, (0, ruido(2.1, 25, 160) * env(int(SR * 2.1), .25, .8, .2), 1),
+                        (.45, ruido(1.2, 30, 220) * env(int(SR * 1.2), .05, .35, .2), .7))
     return {k: (v / (np.abs(v).max() + 1e-9) * 0.8).astype(np.float32) for k, v in s.items()}
 
 

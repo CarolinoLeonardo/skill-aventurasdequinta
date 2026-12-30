@@ -66,7 +66,14 @@ def ilhas_de_fala(wav, total):
         t = b
     if total - t > 0.08:
         ilhas.append((t, total))
-    return ilhas
+    # pausa curta é consoante dentro da palavra (flo-res-ta), não pausa de fala
+    juntas = ilhas[:1]
+    for a, b in ilhas[1:]:
+        if a - juntas[-1][1] < 0.28:
+            juntas[-1] = (juntas[-1][0], b)
+        else:
+            juntas.append((a, b))
+    return juntas
 
 
 def silabas(p):
@@ -78,10 +85,13 @@ def alinhar(faixa, asr, ilhas):
     a = [norm(w["p"]) for w in pal]
     b = [norm(w["p"]) for w in asr]
     fim = [None] * len(pal)
-    for bloco in difflib.SequenceMatcher(a=a, b=b, autojunk=False).get_matching_blocks():
-        for k in range(bloco.size):
-            fim[bloco.a + k] = asr[bloco.b + k]["fim"]
-    casadas = sum(f is not None for f in fim)
+    casadas = 0
+    for op, i1, i2, j1, j2 in difflib.SequenceMatcher(a=a, b=b, autojunk=False).get_opcodes():
+        # "replace" do mesmo tamanho é a mesma palavra dita ou escrita um pouco diferente
+        if op == "equal" or (op == "replace" and i2 - i1 == j2 - j1):
+            for k in range(i2 - i1):
+                fim[i1 + k] = asr[j1 + k]["fim"]
+            casadas += i2 - i1 if op == "equal" else 0
     # palavras sem par: interpola entre as vizinhas, pesando por sílabas
     ancora_ini, ancora_fim = ilhas[0][0], ilhas[-1][1]
     i = 0

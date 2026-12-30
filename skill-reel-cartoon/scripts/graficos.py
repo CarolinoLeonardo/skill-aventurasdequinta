@@ -7,13 +7,28 @@ MARROM, CREME, OURO = (46, 29, 20), (244, 241, 234), (217, 162, 58)
 VERMELHO, VERMELHO_S, ROXO, ROXO_S = (200, 70, 58), (158, 51, 41), (75, 42, 123), (54, 25, 94)
 
 
+def usar_fontes(pasta):
+    """Fontes da marca: <raiz>/05_Marca/fontes. As cópias da skill só valem se a pasta não existir."""
+    global PASTA_FONTES
+    if os.path.isdir(pasta):
+        PASTA_FONTES = pasta
+
+
+PASTA_FONTES = FONTES
+PESOS = {"balao": ("Baloo2-Bold.ttf", 700), "apoio": ("Baloo2-ExtraBold.ttf", 800)}
+
+
 def fonte(nome, tam):
     if nome == "legenda":
-        return ImageFont.truetype(os.path.join(FONTES, "Almendra-Bold.ttf"), tam)
+        return ImageFont.truetype(os.path.join(PASTA_FONTES, "Almendra-Bold.ttf"), tam)
     if nome == "titulo":
-        return ImageFont.truetype(os.path.join(FONTES, "LilitaOne-Regular.ttf"), tam)
+        return ImageFont.truetype(os.path.join(PASTA_FONTES, "LilitaOne-Regular.ttf"), tam)
+    arquivo, peso = PESOS[nome]
+    estatica = os.path.join(PASTA_FONTES, arquivo)
+    if os.path.exists(estatica):
+        return ImageFont.truetype(estatica, tam)
     f = ImageFont.truetype(os.path.join(FONTES, "Baloo2.ttf"), tam)
-    f.set_variation_by_axes([800])
+    f.set_variation_by_axes([peso])
     return f
 
 
@@ -42,7 +57,7 @@ def quebrar(texto, f, largura):
     return linhas + [atual]
 
 
-def legenda(palavras, base=84, largura=900):
+def legenda(palavras, base=84, largura=880):
     """palavras: [(texto, é_chave)]. Devolve RGBA com as palavras alinhadas pela linha de base."""
     fontes = [fonte("legenda", round(base * (1.42 if k else 1))) for _, k in palavras]
     linhas, atual, larg = [], [], 0
@@ -71,7 +86,7 @@ def legenda(palavras, base=84, largura=900):
 
 def balao(texto, centro, ponta):
     """Balão branco com contorno marrom. Devolve camada RGBA do quadro inteiro e o ponto da ponta."""
-    f = fonte("apoio", 66)
+    f = fonte("balao", 66)
     linhas = quebrar(texto, f, 680)
     lw = max(f.getlength(l) for l in linhas)
     lh = 76
@@ -99,7 +114,7 @@ def balao(texto, centro, ponta):
     d.polygon(interno, fill=(255, 255, 255, 255))
     y = cy - lh * len(linhas) / 2
     for l in linhas:
-        d.text((cx * s, (y + lh / 2) * s), l, font=fonte("apoio", 66 * s), anchor="mm", fill=MARROM)
+        d.text((cx * s, (y + lh / 2) * s), l, font=fonte("balao", 66 * s), anchor="mm", fill=MARROM)
         y += lh
     return com_sombra(cam.resize((W, H), Image.LANCZOS), 8, 10, 130).crop((0, 0, W, H))
 
@@ -131,7 +146,9 @@ def caixa_info(texto):
 def selo(texto):
     """Carimbo de cera: disco vermelho irregular com o julgamento atravessado."""
     f = fonte("titulo", 108)
-    tw = f.getlength(texto)
+    linhas = quebrar(texto, f, 700)
+    tw = max(f.getlength(l) for l in linhas)
+    meia = 84 + 56 * (len(linhas) - 1)
     D = max(520, int(tw * 0.9))
     s = 2
     img = Image.new("RGBA", (int(max(D, tw + 90)) * s, D * s))
@@ -145,9 +162,11 @@ def selo(texto):
     d.line(pts + pts[:2], fill=MARROM, width=9 * s, joint="curve")
     d.ellipse([cx - R * .76, cy - R * .76, cx + R * .76, cy + R * .76], outline=VERMELHO_S, width=14 * s)
     fw = tw * s + 70 * s
-    d.rounded_rectangle([cx - fw / 2, cy - 84 * s, cx + fw / 2, cy + 84 * s], 30 * s, fill=CREME,
+    d.rounded_rectangle([cx - fw / 2, cy - meia * s, cx + fw / 2, cy + meia * s], 30 * s, fill=CREME,
                         outline=MARROM, width=9 * s)
-    d.text((cx, cy), texto, font=fonte("titulo", 108 * s), anchor="mm", fill=VERMELHO_S)
+    for i, l in enumerate(linhas):
+        dy = (i - (len(linhas) - 1) / 2) * 112 * s
+        d.text((cx, cy + dy), l, font=fonte("titulo", 108 * s), anchor="mm", fill=VERMELHO_S)
     img = img.resize((img.width // s, img.height // s), Image.LANCZOS).rotate(7, Image.BICUBIC, expand=True)
     return com_sombra(img)
 
@@ -192,9 +211,9 @@ def cartao(texto, logo=None, chamada=None):
         p.rounded_rectangle([470 - cw / 2, y - 5, 470 + cw / 2, y + 95], 48, fill=CREME, outline=MARROM, width=8)
         p.text((470, y + 45), chamada, font=fc, anchor="mm", fill=MARROM)
     painel = com_sombra(painel.rotate(3, Image.BICUBIC, expand=True), 12, 16)
-    cam.alpha_composite(painel, ((W - painel.width) // 2, 900 - painel.height // 2))
+    cam.alpha_composite(painel, ((W - painel.width) // 2, 1010 - painel.height // 2))
     if logo and os.path.exists(logo):
         lg = Image.open(logo).convert("RGBA")
         lg.thumbnail((720, 260), Image.LANCZOS)
-        cam.alpha_composite(lg, ((W - lg.width) // 2, max(230, 900 - painel.height // 2 - lg.height - 50)))
+        cam.alpha_composite(lg, ((W - lg.width) // 2, max(390, 1010 - painel.height // 2 - lg.height - 50)))
     return cam

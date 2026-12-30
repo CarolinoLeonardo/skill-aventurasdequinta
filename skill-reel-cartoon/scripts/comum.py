@@ -14,13 +14,14 @@ def mais_novo(padrao):
 
 
 class Parte:
-    def __init__(self, pasta):
+    def __init__(self, pasta, manifesto=None):
         self.pasta = os.path.abspath(pasta)
         self.raiz = os.path.abspath(os.path.join(self.pasta, "..", "..", ".."))
         self.montagem = os.path.join(self.pasta, "montagem")
         self.trabalho = os.path.join(self.montagem, "trabalho")
-        self.manifesto = mais_novo(os.path.join(glob.escape(self.pasta), "rot_*_manifesto-edicao_v*.csv"))
-        m = re.search(r"rot_(ep\d+)_(p\d+)_", os.path.basename(self.manifesto))
+        self.manifesto = (os.path.join(self.pasta, manifesto) if manifesto else
+                          mais_novo(os.path.join(glob.escape(self.pasta), "rot_*_manifesto-edicao_v*.csv")))
+        m = re.search(r"rot_(ep\d+)_(p\d+[a-z]*)_", os.path.basename(self.manifesto))
         self.ep, self.num = m.group(1), m.group(2)
         self.id = f"{self.ep}_{self.num}"
         with open(self.manifesto, encoding="utf-8-sig", newline="") as f:
