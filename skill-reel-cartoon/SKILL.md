@@ -20,10 +20,12 @@ Pasta raiz: a do projeto (a que contém `01_Biblia`).
 Na primeira resposta de cada parte: resumo curto do que entendeu, o que não bate entre os arquivos, o que
 está defeituoso nas imagens e as perguntas em aberto. **Só monte depois da resposta.**
 
-## Regras que valem para toda parte (atualizadas em 30/dez/2026)
-- **Ritmo:** 20 a 40 cortes a cada 90 s de história, com rajadas de 0,5 a 1,5 s na ação e planos longos nas
-  falas e nas caixas. **Imagens paradas:** 40 a 60% dos cortes; o resto é clipe (Bíblia 6.4, diretrizes §4).
-- **Câmera: sempre na montagem** (os clipes da Omni vêm travados), como a coluna `detalhe` pedir. Ver "Câmera".
+## Regras que valem para toda parte (atualizadas em 01/jan/2027)
+- **Ritmo:** 25 a 40 cortes a cada 90 s de história, com rajadas de 0,5 a 1,5 s na ação e planos longos nas
+  falas e nas caixas. **Clipes:** cerca de 65% dos cortes (de 60 a 70%); o resto são imagens paradas com
+  movimento de câmera (Bíblia 6.4, diretrizes §4 e §15).
+- **Câmera: na geração e na montagem.** O clipe pode chegar com movimento da Omni ou parado. Antes de montar,
+  cada clipe é analisado, e a montagem só acrescenta o que falta do que a coluna `detalhe` pede. Ver "Câmera".
 - **Clipes:** sempre lidos sem áudio (`-an`); 24 → 30 fps sem mudar a duração; um clipe pode aparecer em
   vários cortes, cada um com o seu trecho (`arquivo_ini_s` a `arquivo_fim_s`).
 - **Clipe bloqueado no Flow** (Bíblia 7.6): anime na edição a partir da imagem aprovada, antes de montar.
@@ -75,13 +77,35 @@ O instante do efeito vem, nesta ordem, de `camera[corte].instante` no config, de
 parênteses, da palavra citada em `em '...'` ou do começo do corte. Evento que só se vê no clipe ("no chute",
 "na colada", "na queda", "no instante do puxão"): extraia os quadros a 30 fps, ache o instante e ponha no config.
 
-**Limite de ampliação:** 120% em imagem de 756×1344 e em clipe de 720p. Acima disso só em imagem gerada em
-resolução maior; se o manifesto pedir mais, avise. A conferência registra a maior ampliação de cada corte.
+**Limite de ampliação:** 120% em imagem de 756×1344 e em clipe de 720p. Se o manifesto pedir mais, o `montar.py`
+limita a 120% e registra em `limitados_a_120`; avise. Acima disso só em imagem gerada em resolução maior.
+O limite é o da ampliação feita na montagem (o que o clipe já empurrou na geração não perde resolução).
+
+### Movimento que o clipe já traz (`scripts/analisar_camera.py`)
+O `montar.py` mede cada trecho usado (fluxo óptico nas bordas do quadro), antes de montar, e grava
+`montagem\camera_clipes.json`: parada, aproximando, afastando, deslocamento lateral ou pan vertical.
+
+| Clipe | Pedido no manifesto | O que a montagem faz |
+|---|---|---|
+| parado | qualquer | aplica o pedido |
+| aproximando (ou afastando) | empurrão no mesmo sentido | só o que falta; nada se o clipe já chega lá |
+| aproximando (ou afastando) | sentido contrário | nada (brigaria) |
+| aproximando (ou afastando) | lateral ou pan | soma o deslocamento |
+| lateral ou pan | lateral ou pan | nada (repetiria ou brigaria) |
+| lateral ou pan | empurrão | soma o empurrão |
+| qualquer | zoom de impacto, tremor, quadro de impacto | sempre aplica |
+
+**Trecho marcado `conferir: true`** (objeto grande se mexendo, close sem fundo, medidas que discordam): olhe os
+quadros do trecho e escreva o que a câmera faz de verdade em `config["camera"][corte]["geracao"]` (ex.:
+`"parada"`, `"aproximando"`, com `"escala_geracao": 1.08` se a medida da ampliação também estiver errada).
+A conferência alerta enquanto houver corte sem essa revisão. Exemplo real: um cesto erguido pelo personagem foi
+lido como pan vertical (c202).
 
 ## 3. Montar
 `S` = pasta desta skill. `P` = pasta da parte.
 ```bash
 python "$S/scripts/alinhar.py" "$P"                 # montagem/legendas_alinhadas.json (large-v3, alguns minutos)
+python "$S/scripts/analisar_camera.py" "$P"/clipes/*.mp4   # movimento que cada clipe já traz (avulso)
 # escreva P/montagem/config_montagem.json (ver abaixo)
 MAN=rot_ep01_p1_manifesto-edicao_vNN.csv           # o que for informado
 python "$S/scripts/montar.py" "$P" --manifesto $MAN --quadros 1,13,43,55.2,105.3,119   # sem renderizar
@@ -95,7 +119,8 @@ leve a tabela de tempos para aprovação. Na Parte 1, tempos estimados erravam a
 ### config_montagem.json (um por parte; o da Parte 1 é o modelo)
 | Chave | Conteúdo |
 |---|---|
-| `baloes` | por corte: `centro` e `ponta` (perto da boca) no quadro 1080×1920; olhe o quadro antes |
+| `id` | nome de saída quando o manifesto não o traz (ex.: `"ep01_p2t"` num teste) |
+| `baloes` | por corte: `centro` e `ponta` (perto da boca) no quadro 1080×1920; olhe o quadro antes (peça marcada "arquivo pronto" no manifesto é usada como está) |
 | `selos`, `caixas` | por corte: centro; nunca sobre rosto nem sobre a legenda |
 | `foco` | por corte: ponto [x, y] de 0 a 1 para onde a aproximação vai |
 | `retoques` | por imagem: elipses [cx, cy, rx, ry] a apagar (só o que o dono da série aprovar) |
@@ -106,7 +131,7 @@ leve a tabela de tempos para aprovação. Na Parte 1, tempos estimados erravam a
 | `pecas` | `{"caixa_c03a": "ep01_p1_caixa_c03_v01.png"}`: reaproveita uma peça salva com outro número de corte |
 | `desloca` | por corte do balão, ou `cartao_1`/`cartao_2`: [dx, dy] para afastar a peça da marca d'água sem redesenhar |
 | `efeitos` | [instante, nome do efeito, dB]; instante em segundos ou `"n05:espera+0.3"`; 4º item `"no_silencio"` soa mesmo no silêncio |
-| `camera` | `{"16": {"instante": 41.18}}`: momento do evento visto no clipe |
+| `camera` | `{"16": {"instante": 41.18}}`: momento do evento visto no clipe; `"geracao"` e `"escala_geracao"`: movimento que o clipe já tem, conferido no olho |
 | `alerta_contato` | `{"28": "umbigo"}`: marca o corte em vermelho na imagem de contato |
 | `acelera` | `{"02": {"de": 0.55, "vel": 1.8}}`: trecho acelerado (até 1,8x) para o evento caber no corte; avise |
 | `folha` | folha seca animada na montagem (Parte 2, corte 20) |
@@ -123,9 +148,10 @@ decupagem: passe-os para `efeitos`.
   balão apontando para quem fala.
 - **Umbigo no Gentil:** amplie a barriga em cada corte em que ele aparece (imagem e vários quadros do clipe).
   Se aparecer, ponha o corte em `alerta_contato` antes de renderizar e avise.
-- O `*_conferencia.json` de toda parte traz: cortes, cortes a cada 90 s (faixa de 20 a 40), imagens e clipes com
-  percentual (faixa de 40 a 60%), maior ampliação por corte (alerta acima de 120% em 756×1344 ou 720p), lista dos
-  efeitos de câmera (corte, tipo e tempo), duração, LUFS, pico, legendas durante dublagem, balão e silêncio
+- O `*_conferencia.json` de toda parte traz: cortes, cortes a cada 90 s (faixa de 25 a 40), imagens e clipes com
+  percentual (clipes de 60 a 70%), os clipes com movimento da geração e o que a montagem acrescentou em cada um
+  (`clipes_com_movimento_da_geracao`), `clipes_acima_de_120` (deve ficar vazia), `limitados_a_120`,
+  `clipes_para_conferir_no_olho`, maior ampliação por corte, lista dos efeitos de câmera (corte, tipo e tempo), duração, LUFS, pico, legendas durante dublagem, balão e silêncio
   (zero), marca d'água em todos os quadros e áudio vindo dos clipes (nenhum). Sai também a imagem de contato.
 - Metas: −14 LUFS e pico ≤ −1 dBTP. Resolva os alertas antes de entregar ou explique por que ficaram.
 - **Comparar duas montagens:** `python "$S/scripts/comparar.py" <A.mp4> <manifestoA.csv> <B.mp4> <manifestoB.csv> <saida.jpg> [conferencia.json de B]`
