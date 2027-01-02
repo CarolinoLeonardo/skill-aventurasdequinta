@@ -1,6 +1,6 @@
 # skill reel
 
-> **Este repositório também tem a [`skill-reel-cartoon`](skill-reel-cartoon/)**, que monta a série de animação *Aventuras de Quinta* a partir de um manifesto de edição, sem o motor de corte de fala descrito abaixo. Para instalar, copie a pasta `skill-reel-cartoon` para `~/.claude/skills/`. Precisa de ffmpeg, whisper.cpp com o modelo large-v3 e Python 3 com Pillow e numpy.
+> **Este repositório também tem a [`skill-reel-cartoon`](skill-reel-cartoon/)**, que monta a série de animação *Aventuras de Quinta* a partir de um manifesto de edição, sem o motor de corte de fala descrito abaixo. Para instalar, copie a pasta `skill-reel-cartoon` para `~/.claude/skills/`. Precisa de ffmpeg, whisper.cpp com o modelo large-v3 e Python 3 com Pillow, numpy e OpenCV.
 
 Skill de Claude Code que **corta e edita um reel** (9:16) a partir da gravação bruta de alguém falando, sem
 painel e sem escolhas: manda o vídeo, ela corta e edita.
