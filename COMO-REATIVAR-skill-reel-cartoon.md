@@ -46,7 +46,7 @@ O jeito mais simples é pedir na sessão nova: "instale o que a skill-reel-carto
 | Programa | Para quê | Onde a skill procura |
 |---|---|---|
 | ffmpeg | montar o vídeo e o áudio | no PATH |
-| Python 3 com Pillow e numpy | scripts de montagem | no PATH |
+| Python 3 com Pillow, numpy e OpenCV (`opencv-python-headless`) | scripts de montagem | no PATH |
 | whisper.cpp (`whisper-cli`) | sincronizar a legenda | no PATH ou em `%USERPROFILE%\tools\whisper-cpp\Release` |
 | Modelo `ggml-large-v3.bin` (cerca de 3 GB) | transcrição | `%USERPROFILE%\.cache\whisper-cpp\` |
 
