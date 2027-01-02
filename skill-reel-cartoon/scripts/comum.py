@@ -33,6 +33,7 @@ class Parte:
             self.faixas = json.load(f)["faixas"]
         cfg = os.path.join(self.montagem, "config_montagem.json")
         self.config = json.load(open(cfg, encoding="utf-8")) if os.path.exists(cfg) else {}
+        self.id = self.config.get("id", self.id)  # ex.: "ep01_p2t" num teste com manifesto sem o "t"
 
     def camada(self, *nomes):
         return [l for l in self.linhas if l["camada"] in nomes]

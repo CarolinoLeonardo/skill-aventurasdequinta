@@ -11,6 +11,7 @@ from PIL.PngImagePlugin import PngInfo
 from comum import Parte, W, H, FPS, SR, citado, ffmpeg
 import graficos as G
 import sons
+from analisar_camera import analisar
 
 ap = argparse.ArgumentParser()
 ap.add_argument("pasta")
@@ -104,12 +105,18 @@ def tempo_da_palavra(palavra, linha):
     return None
 
 
-def camera(linha):
+def camera(linha, gen=None):
     """Lê o movimento de câmera da coluna detalhe (diretrizes §4, Bíblia 10.13).
-    config["camera"][corte] completa o que o texto não diz: {"instante": s} para eventos vistos no clipe."""
+    config["camera"][corte] completa o que o texto não diz: {"instante": s} para eventos vistos no clipe.
+    gen = movimento que o clipe já traz (analisar_camera): não se repete nem se briga com ele; só se
+    acrescenta o que falta. Zoom de impacto, tremor e quadro de impacto são sempre da montagem."""
     d, ini, fim = linha["detalhe"], linha["linha_ini_s"], linha["linha_fim_s"]
     foco = C.get("foco", {}).get(linha["corte"], [0.5, 0.5])
-    cam = {"z0": 1.0, "z1": 1.0, "foco": foco, "pan": None, "rampa": None, "tremores": [], "claroes": [], "efeitos": []}
+    cam = {"z0": 1.0, "z1": 1.0, "foco": foco, "pan": None, "rampa": None, "tremores": [], "claroes": [], "efeitos": [],
+           "notas": []}
+    mov = gen["movimento"] if gen else "parada"
+    anda = bool(re.search(r"lateral|pan", mov))  # o clipe já desliza para um lado, sobe ou desce
+    amplia = "aproximando" in mov or "afastando" in mov
 
     def efeito(tipo, a, b=None):
         cam["efeitos"].append({"corte": linha["corte"], "tipo": tipo, "de_s": round(a, 2),
@@ -149,16 +156,24 @@ def camera(linha):
         efeito(f"zoom de impacto {round(z0 * 100)} a {round(cam['z1'] * 100)}%", t0, t0 + 0.15)
         cam["tremores"].append((t0 + 0.15, 5 / FPS, 14, "decai"))
         efeito("tremor de 5 quadros", t0 + 0.15, t0 + 0.15 + 5 / FPS)
+    elif anda and ("pan vertical" in baixo or "descendo com" in baixo or "lateral" in baixo):
+        cam["notas"].append(f"deslocamento pedido não somado: o clipe já tem {mov}")
     elif "pan vertical" in baixo or "descendo com" in baixo:
         cam["z0"] = cam["z1"] = z1 or 1.15
-        desce = "desc" in baixo
+        desce = "desc" in baixo or "cima para baixo" in baixo
         cam["pan"] = (0.0, 1.0) if desce else (1.0, 0.0)
         efeito(f"pan vertical {'descendo' if desce else 'subindo'} a {round(cam['z1'] * 100)}%", ini)
     elif "lateral" in baixo:
-        cam["z0"] = cam["z1"] = z1 or 1.06
+        if pc and z1 < z0 and "aproximando" in mov:
+            cam["z0"] = cam["z1"] = z0
+            cam["notas"].append("abertura do quadro não somada: brigaria com a aproximação do clipe")
+        elif pc and z1 < z0:  # "106 a 100%": abre o quadro enquanto desliza
+            cam["z0"], cam["z1"] = z0, z1
+        else:
+            cam["z0"] = cam["z1"] = z1 or 1.06
         cam["pan_x"] = (0.2, 0.8) if "curto" in baixo else (0.08, 0.92)
         efeito(f"deslocamento lateral a {round(cam['z1'] * 100)}%", ini)
-    elif "parad" not in baixo:
+    elif "parad" not in baixo.replace("parado no silêncio", ""):
         if not pc:
             if "empurrão lento mínimo" in baixo:
                 z1 = 1.03
@@ -166,15 +181,35 @@ def camera(linha):
                 z0, z1 = 1.05, 1.0
             elif "aproximação" in baixo:
                 z1 = 1.07
+        if z1 and abs(z1 - z0) > 0.001 and amplia:
+            aprox = "aproximando" in mov
+            falta = z1 / z0 / gen["escala"]  # quanto o clipe ainda não faz do que o manifesto pede
+            if (z1 > z0) != aprox:
+                cam["notas"].append(f"não somado: brigaria com o clipe, que está {mov}")
+            elif (falta <= 1.02) if aprox else (falta >= 0.98):
+                cam["notas"].append(f"não repetido: o clipe já está {mov} ({round(gen['escala'] * 100)}%)")
+            else:
+                cam["notas"].append(f"só o que falta: o clipe já chega a {round(gen['escala'] * 100)}%")
+            if (z1 > z0) != aprox or ((falta <= 1.02) if aprox else (falta >= 0.98)):
+                cam["z0"] = cam["z1"] = z0
+                z1 = z0
+            else:
+                z1 = z0 * falta
         if z1 and abs(z1 - z0) > 0.001:
             cam["z0"], cam["z1"] = z0, z1
             tipo = "empurrão forte" if z1 - z0 >= 0.155 else "afastamento" if z1 < z0 else "aproximação"
-            if instante is not None and palavra:  # o empurrão acontece na palavra
+            if instante is not None and (palavra or pede_evento):  # o empurrão acontece na palavra ou no evento
                 dur = max(0.2, min(0.45, fim - t0 - 0.08))
                 cam["rampa"] = (min(t0, fim - dur), dur, "suave")
-                efeito(f"{tipo} {round(z0 * 100)} a {round(z1 * 100)}% na palavra", cam["rampa"][0], cam["rampa"][0] + dur)
+                efeito(f"{tipo} {round(z0 * 100)} a {round(z1 * 100)}% " + ("na palavra" if palavra else "no evento"), cam["rampa"][0], cam["rampa"][0] + dur)
             else:
-                efeito(f"{tipo} {round(z0 * 100)} a {round(z1 * 100)}%", ini)
+                cala = [s["linha_ini_s"] for s in P.camada("silencio") if ini < s["linha_ini_s"] < fim]
+                if "parado no silêncio" in baixo and cala:  # anda até o silêncio e para
+                    cam["rampa"] = (ini, cala[0] - ini, "linear")
+                efeito(f"{tipo} {round(z0 * 100)} a {round(z1 * 100)}%", ini, cala[0] if cam["rampa"] else None)
+    elif so and not pc:  # "parado a 110%": quadro fixo já ampliado
+        cam["z0"] = cam["z1"] = z1
+        efeito(f"quadro fixo a {round(z1 * 100)}%", ini)
 
     # tremores pedidos à parte do zoom de impacto
     if "tremor" in baixo and "zoom de impacto" not in baixo:
@@ -195,7 +230,8 @@ def camera(linha):
     if cam["tremores"] and max(cam["z0"], cam["z1"]) < 1.03:
         cam["z0"] = cam["z1"] = 1.03  # sem folga o tremor não aparece
 
-    clarao = re.search(r"quadro de impacto[^;.|]*?\((\d) quadros?\)", baixo)
+    clarao = re.search(r"quadro de impacto(?: de)? \(?(\d) quadros?", baixo) or \
+        re.search(r"quadro de impacto[^;.|]*?\((\d) quadros?\)", baixo)
     if clarao or "quadro de impacto" in baixo:
         n = int(clarao[1]) if clarao else 2
         cam["claroes"] = [(round(t0 * FPS) + k, (0.85, 0.5)[min(k, 1)]) for k in range(n)]
@@ -203,11 +239,41 @@ def camera(linha):
     return cam
 
 
+def trecho_do_clipe(linha):
+    """Segundos do arquivo que o corte usa (considera o acelerado)."""
+    ac = C.get("acelera", {}).get(linha["corte"])
+    if ac:
+        return ac["de"], ac["de"] + (linha["linha_fim_s"] - linha["linha_ini_s"]) * ac["vel"]
+    return linha["arquivo_ini_s"], linha["arquivo_fim_s"]
+
+
+def movimento_da_geracao(linha, arq):
+    """Mede o clipe antes de montar. config["camera"][corte]["geracao"] vale sobre a medida (visto no olho)."""
+    gen = analisar(arq, *trecho_do_clipe(linha))
+    cfg = C.get("camera", {}).get(linha["corte"], {})
+    if "geracao" in cfg:
+        gen.update(medido=gen["movimento"], movimento=cfg["geracao"], conferir=False)
+        gen["escala"] = cfg.get("escala_geracao", 1.0 if cfg["geracao"] == "parada" else gen["escala"])
+    return gen
+
+
 class Cena:
     def __init__(self, linha):
         self.l = linha
-        self.cam = camera(linha)
         self.arq = P.arquivo(linha["arquivo"])
+        clipe = linha["camada"] == "video_clipe"
+        self.gen = movimento_da_geracao(linha, self.arq) if clipe else None
+        self.cam = camera(linha, self.gen)
+        # 720p e 756×1344: no máximo 120%, peça o manifesto o que pedir
+        tam = self.gen["tamanho"] if clipe else Image.open(self.arq).size
+        pedido = max(self.cam["z0"], self.cam["z1"])
+        self.limitado = None
+        if min(tam) <= 756 and pedido > 1.2005:
+            self.limitado = round(pedido * 100)
+            self.cam["z0"], self.cam["z1"] = min(self.cam["z0"], 1.2), min(self.cam["z1"], 1.2)
+            for e in self.cam["efeitos"]:
+                if str(self.limitado) in e["tipo"]:
+                    e["tipo"] += " (limitado a 120%)"
         self.ini, self.fim = linha["linha_ini_s"], linha["linha_fim_s"]
         self.proc = self.img = None
         self.zmax, self.tam_original = 1.0, None
@@ -311,6 +377,13 @@ def peca(nome, chave, gerar):
     return img
 
 
+def pronta(l):
+    """Peça que o manifesto entrega pronta ("arquivo pronto"): usa o arquivo, sem gerar outra."""
+    if "arquivo pronto" in l["detalhe"] and l["arquivo"].lower().endswith(".png"):
+        return Image.open(P.arquivo(l["arquivo"])).convert("RGBA")
+    return None
+
+
 def recorte(img, corte=None):
     bb = img.getbbox()
     dx, dy = C.get("desloca", {}).get(corte, (0, 0))
@@ -331,24 +404,26 @@ for l in P.linhas:
 elementos = []  # (ini, fim, tipo, imagem, centro)
 for l in P.camada("grafico_balao"):
     corte, texto = l["corte"], citado(l["detalhe"])
-    pos = C["baloes"][corte]
-    camada = peca(f"balao_c{corte}", f"{texto}|{pos}", lambda: G.balao(texto, pos["centro"], pos["ponta"]))
+    camada = pronta(l)
+    if camada is None:
+        pos = C["baloes"][corte]
+        camada = peca(f"balao_c{corte}", f"{texto}|{pos}", lambda: G.balao(texto, pos["centro"], pos["ponta"]))
     img, centro = recorte(camada, corte)
     elementos.append((l["linha_ini_s"], l["linha_fim_s"], "balao", img, centro))
 for l in P.camada("grafico_caixa_info"):
     texto = citado(l["detalhe"])
-    img = peca(f"caixa_c{l['corte']}", texto, lambda: G.caixa_info(texto))
+    img = pronta(l) or peca(f"caixa_c{l['corte']}", texto, lambda: G.caixa_info(texto))
     elementos.append((l["linha_ini_s"], l["linha_fim_s"], "caixa", img,
                       tuple(C.get("caixas", {}).get(l["corte"], [540, 390]))))
 for l in P.camada("grafico_selo"):
     texto = citado(l["detalhe"]).upper() or re.search(r"Selo ([A-ZÀ-Ú ]+[A-ZÀ-Ú])", l["detalhe"])[1]
-    img = peca(f"selo_c{l['corte']}", texto, lambda: G.selo(texto))
+    img = pronta(l) or peca(f"selo_c{l['corte']}", texto, lambda: G.selo(texto))
     elementos.append((l["linha_ini_s"], l["linha_fim_s"], "selo", img, tuple(C["selos"][l["corte"]])))
 logo = os.path.join(P.raiz, "05_Marca", "marca_logo_horizontal_mono-clara_v01.png")
 cartoes = []
 for i, l in enumerate(P.camada("grafico_cartao"), 1):
     texto, chamada = citado(l["detalhe"]), C.get("chamada", "Segue @aventurasdequinta")
-    camada = peca(f"cartao_{i}", f"{texto}|{chamada}", lambda: G.cartao(texto, logo, chamada))
+    camada = pronta(l) or peca(f"cartao_{i}", f"{texto}|{chamada}", lambda: G.cartao(texto, logo, chamada))
     img, centro = recorte(camada, f"cartao_{i}")
     cartoes.append((l["linha_ini_s"], l["linha_fim_s"], "cartao", img, centro))
 
@@ -377,7 +452,7 @@ LIGACAO = set("a o e de da do um uma que com no na em por pelo pela se os as ao 
 
 def grupos_de_legenda():
     sem = [(l["linha_ini_s"], l["linha_fim_s"]) for l in P.camada("audio_dublagem", "grafico_balao", "silencio")]
-    sem += [(l["linha_ini_s"], l["linha_fim_s"]) for l in P.video() if re.search(r"sem legenda(?! no silêncio)", l["detalhe"], re.I)]
+    sem += [(l["linha_ini_s"], l["linha_fim_s"]) for l in P.video() if re.search(r"sem legenda(?! no silêncio| nova)", l["detalhe"], re.I)]
     saida = []
     for l in P.camada("audio_narracao"):
         fid = idfaixa(l)
@@ -493,6 +568,10 @@ CENAS = []
 
 def render(destino_quadros=None):
     cenas = CENAS[:] = [Cena(l) for l in P.video()]
+    # registro da análise de cada clipe, feito antes de montar o primeiro quadro
+    with open(os.path.join(P.montagem, "camera_clipes.json"), "w", encoding="utf-8") as f:
+        json.dump({c.l["corte"]: {"arquivo": os.path.basename(c.arq), **c.gen} for c in cenas if c.gen},
+                  f, ensure_ascii=False, indent=1)
     total = round(FIM * FPS)
     escolhidos = None
     if destino_quadros:
@@ -738,6 +817,15 @@ com_marca, nquadros = marca_em_todos_os_quadros(saida)
 ampliacao = {c.l["corte"]: {"pct": round(c.zmax * 100), "arquivo": os.path.basename(c.arq),
                             "origem": "x".join(map(str, c.tam_original))} for c in CENAS}
 acima = [k for c, (k, v) in zip(CENAS, ampliacao.items()) if v["pct"] > 120 and min(c.tam_original) <= 756]
+com_movimento = [{"corte": c.l["corte"], "arquivo": os.path.basename(c.arq), "geracao": c.gen["movimento"],
+                  "ampliacao_da_geracao_pct": round(c.gen["escala"] * 100),
+                  "pedido": (re.search(r"CÂMERA \(montagem\):\s*([^|]+)", c.l["detalhe"]) or [None, ""])[1].strip(),
+                  "acrescentado": "; ".join(e["tipo"] for e in c.cam["efeitos"]) or "nada",
+                  "notas": c.cam["notas"]}
+                 for c in CENAS if c.gen and c.gen["movimento"] != "parada"]
+no_olho = [c.l["corte"] for c in CENAS if c.gen and c.gen["conferir"]]
+clipes_acima = [k for c, (k, v) in zip(CENAS, ampliacao.items()) if c.gen and v["pct"] > 120]
+pclip = round(100 - pimg, 1)
 sonda = subprocess.run(["ffprobe", "-v", "error", "-show_entries",
                         "stream=codec_type,width,height,r_frame_rate,sample_rate,channels", "-of", "json", saida],
                        capture_output=True, text=True, check=True)
@@ -748,21 +836,27 @@ rel = {
     "video": f"{fluxos['video']['width']}x{fluxos['video']['height']} {fluxos['video']['r_frame_rate']} fps",
     "audio": f"{fluxos['audio']['sample_rate']} Hz, {fluxos['audio']['channels']} canais",
     "imagens_paradas": nimg, "clipes": ncortes - nimg, "percentual_imagens": pimg,
-    "percentual_clipes": round(100 - pimg, 1), "imagens_na_faixa_40_60": 40 <= pimg <= 60,
+    "percentual_clipes": pclip, "clipes_na_faixa_60_70": 60 <= pclip <= 70,
+    "clipes_com_movimento_da_geracao": com_movimento, "clipes_para_conferir_no_olho": no_olho,
+    "clipes_acima_de_120": clipes_acima,
+    "limitados_a_120": [f"corte {c.l['corte']}: pedia {c.limitado}%" for c in CENAS if c.limitado],
     "imagens_diferentes": len({l["arquivo"] for l in P.camada("video_imagem")}),
     "audio_dos_clipes": "nenhum: os clipes são lidos com -an",
     "fontes_de_voz": [os.path.basename(arquivo_de_voz(l)) for l in narracoes], "pecas_sobre_a_marca": sobre_a_marca(),
-    "alertas": ([] if 20 <= por90 <= 40 else ["ritmo fora de 20 a 40 cortes por 90 s"])
-               + ([] if 40 <= pimg <= 60 else ["imagens paradas fora de 40 a 60%"])
+    "alertas": ([] if 25 <= por90 <= 40 else ["ritmo fora de 25 a 40 cortes por 90 s"])
+               + ([] if 60 <= pclip <= 70 else ["clipes fora de 60 a 70%"])
+               + ([f"conferir no olho o movimento de câmera nos cortes {', '.join(no_olho)}"] if no_olho else [])
                + ([f"ampliação acima de 120% nos cortes {', '.join(acima)}"] if acima else [])
                + ([] if com_marca == nquadros else [f"marca d'água ausente em {nquadros - com_marca} quadros"])
-               + ([] if abs(i + 14) <= 0.5 and tp <= -1 else ["volume fora de -14 LUFS / -1 dBTP"]), "duracao_s": round(FIM, 2), "historia_s": round(FIM_H, 2), "cortes": ncortes,
-    "cortes_por_90s": por90, "cortes_na_faixa_20_40": 20 <= por90 <= 40, "lufs": i, "pico_dbtp": tp,
+               + ([] if abs(i + 14) <= 0.5 and tp <= -1 else ["volume fora de -14 LUFS / -1 dBTP"])
+               + [f"{aviso} no corte {corte}" for corte, aviso in C.get("alerta_contato", {}).items()], "duracao_s": round(FIM, 2), "historia_s": round(FIM_H, 2), "cortes": ncortes,
+    "cortes_por_90s": por90, "cortes_na_faixa_25_40": 25 <= por90 <= 40, "lufs": i, "pico_dbtp": tp,
     "marca_dagua_nos_quadros": f"{com_marca} de {nquadros}",
+    "maior_ampliacao_pct": max(v["pct"] for v in ampliacao.values()),
     "ampliacao_maxima_por_corte": ampliacao, "cortes_acima_de_120": acima,
     "efeitos_de_camera": [e for c in CENAS for e in c.cam["efeitos"]],
     "legendas_em_corte_sem_legenda": sum(1 for a, b, *_ in LEGENDAS for l in P.video()
-                                         if re.search(r"sem legenda(?! no silêncio)", l["detalhe"], re.I)
+                                         if re.search(r"sem legenda(?! no silêncio| nova)", l["detalhe"], re.I)
                                          and a < l["linha_fim_s"] - 0.01 and b > l["linha_ini_s"] + 0.01),
     "umbigo_no_gentil": C.get("alerta_contato", {}) or "nenhum visto na conferência dos quadros",
     "legendas": len(LEGENDAS),
